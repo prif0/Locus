@@ -101,6 +101,7 @@ final class SpoofTimerController: ObservableObject {
     private let userDefaults: UserDefaults
 
     private var tickTask: Task<Void, Never>?
+    private static let expiryMessage = "Time is up. Open Locus to check that your real location has been restored."
     private let minDuration: TimeInterval = 5
     private let maxDuration: TimeInterval = 86400 // 24 hours
 
@@ -175,6 +176,9 @@ final class SpoofTimerController: ObservableObject {
         setDuration(targetDuration)
         finishedMessage = nil
 
+        let notify = await notificationManager.requestAuthorization()
+        guard !isClearing, !isRunning, !isPaused else { throw CancellationError() }
+
         // 1. Set location via existing simulation engine
         try await simulationService.setLocation(
             latitude: coordinate.latitude,
@@ -184,7 +188,6 @@ final class SpoofTimerController: ObservableObject {
         )
 
         // 2. Set absolute end date
-        Task { _ = await notificationManager.requestAuthorization() }
         let now = clock.now()
         let endDate = now.addingTimeInterval(targetDuration)
         activeCoordinate = coordinate
@@ -194,10 +197,7 @@ final class SpoofTimerController: ObservableObject {
 
         // 3. Keep-alive & notification
         audioKeepAlive.start()
-        notificationManager.scheduleTimerExpiry(
-            at: endDate,
-            body: "Time is up. Open Locus to check that your real location has been restored."
-        )
+        if notify { notificationManager.scheduleTimerExpiry(at: endDate, body: Self.expiryMessage) }
 
         // 4. Persist and start ticker
         persistState()
@@ -205,7 +205,7 @@ final class SpoofTimerController: ObservableObject {
     }
 
     func pause() {
-        guard case .running(let endDate, let totalDuration) = state else { return }
+        guard !hasExpired, !isClearing, case .running(let endDate, let totalDuration) = state else { return }
         let now = clock.now()
         let remaining = max(0, endDate.timeIntervalSince(now))
 
@@ -231,7 +231,7 @@ final class SpoofTimerController: ObservableObject {
         audioKeepAlive.start()
         notificationManager.scheduleTimerExpiry(
             at: endDate,
-            body: "Time is up. Open Locus to check that your real location has been restored."
+            body: Self.expiryMessage
         )
         persistState()
         startTicker()
@@ -263,6 +263,7 @@ final class SpoofTimerController: ObservableObject {
     }
 
     func adjustRemaining(by deltaSeconds: TimeInterval) {
+        guard !hasExpired, !isClearing else { return }
         switch state {
         case .running(let endDate, let totalDuration):
             let now = clock.now()
@@ -278,7 +279,7 @@ final class SpoofTimerController: ObservableObject {
 
             notificationManager.scheduleTimerExpiry(
                 at: newEndDate,
-                body: "Time is up. Open Locus to check that your real location has been restored."
+                body: Self.expiryMessage
             )
             persistState()
 
@@ -313,7 +314,7 @@ final class SpoofTimerController: ObservableObject {
     }
 
     func retryClearManual() async {
-        guard !isClearing else { return }
+        guard !isClearing, case .failed = state, session?.isSpoofing != true else { return }
         isClearing = true
         do {
             try await simulationService.clearLocation()
@@ -358,6 +359,7 @@ final class SpoofTimerController: ObservableObject {
                 activeCoordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
             }
 
+            state = .running(endDate: endDate, totalDuration: total)
             if now >= endDate {
                 // Expired while app was closed -> clear simulation immediately!
                 await onExpiry()

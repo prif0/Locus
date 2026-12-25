@@ -60,7 +60,7 @@ struct SpoofTimerView: View {
                     .disabled(timerController.isClearing)
             }
 
-            if let errorMsg = timerError {
+            if !session.isSpoofing, let errorMsg = timerError {
                 errorBanner(errorMsg)
             }
 
@@ -481,7 +481,7 @@ struct SpoofTimerView: View {
     // MARK: - Helpers
 
     private var targetCoordinate: CLLocationCoordinate2D? {
-        timerController.activeCoordinate ?? session.pin ?? session.simulated
+        isTimerActive ? (session.simulated ?? timerController.activeCoordinate) : (session.pin ?? session.simulated)
     }
 
     private var isTimerActive: Bool {

@@ -42,10 +42,13 @@ enum LocationEngineError: LocalizedError {
 enum LocationEngine {
     private static let queue = DispatchQueue(label: "com.chrismack.locus.location", qos: .userInitiated)
 
+    #if !targetEnvironment(simulator)
     private static var adapter: OpaquePointer?
     private static var handshake: OpaquePointer?
     private static var remoteServer: OpaquePointer?
     private static var locationSimulation: OpaquePointer?
+
+    #endif
 
     private static let ok: Int32 = 0
     private static let invalidIP: Int32 = 1
@@ -91,6 +94,13 @@ enum LocationEngine {
         return result
     }
 
+    // The vendored static library only supports physical iOS devices.
+    #if targetEnvironment(simulator)
+    private static var locationSimulation: OpaquePointer? { nil }
+    private static func connectLocked(pairingPath: String, deviceIP: String) -> Int32 { tunnelCreate }
+    private static func setLocked(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String) -> Int32 { tunnelCreate }
+    private static func clearLocked() -> Int32 { locationClear }
+    #else
     private static func cleanup() {
         if let locationSimulation {
             location_simulation_free(locationSimulation)
@@ -192,4 +202,5 @@ enum LocationEngine {
         }
         return ok
     }
+    #endif
 }

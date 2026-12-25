@@ -48,11 +48,6 @@ targets:
         LIBRARY_SEARCH_PATHS:
           - "$(inherited)"
           - "$(PROJECT_DIR)/Vendor/idevice"
-        OTHER_LDFLAGS:
-          - "$(inherited)"
-          - "-lidevice_ffi"
-          - "-lc++"
-          - "-lz"
         OTHER_LDFLAGS[sdk=iphoneos*]:
           - "$(inherited)"
           - "-lidevice_ffi"

@@ -186,6 +186,9 @@ final class PairOnDeviceService: ObservableObject {
     }
 
     private static func runBlockingAccept(outputPath: String, box: PairCallbackBox) {
+        #if targetEnvironment(simulator)
+        DispatchQueue.main.async { box.owner?.handleFailure("Pairing requires a physical device.") }
+        #else
         let name = "Locus"
         let model = "Mac17,7"
 
@@ -253,6 +256,7 @@ final class PairOnDeviceService: ObservableObject {
 
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: outputPath)
         DispatchQueue.main.async { box.owner?.handleSuccess() }
+        #endif
     }
 }
 

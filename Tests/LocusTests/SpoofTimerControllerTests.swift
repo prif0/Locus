@@ -123,6 +123,28 @@ final class SpoofTimerControllerTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testCustomDurationAndBounds() {
+        controller.setDuration(0)
+        XCTAssertEqual(controller.userSelectedDuration, 5)
+        controller.setDuration(49_231)
+        XCTAssertEqual(controller.remainingSeconds, 49_231)
+        XCTAssertEqual(testDefaults.double(forKey: "locus.timer.lastDuration"), 49_231)
+        controller.setDuration(90_000)
+        XCTAssertEqual(controller.userSelectedDuration, 86_400)
+    }
+
+    func testStopFailureCanBeRetried() async throws {
+        try await controller.start(duration: 80, coordinate: sampleCoordinate,
+                                   pairingPath: "test", deviceIP: "10.7.0.1")
+        simulationService.shouldFailClear = true
+        await controller.stop()
+        guard case .failed = controller.state else { return XCTFail("Expected a clear error") }
+        simulationService.shouldFailClear = false
+        await controller.retryClearManual()
+        XCTAssertEqual(controller.state, .finished)
+        XCTAssertNil(controller.activeCoordinate)
+    }
+
     func testTimerInitialState() {
         XCTAssertEqual(controller.state, .idle)
         XCTAssertEqual(controller.userSelectedDuration, 300)
