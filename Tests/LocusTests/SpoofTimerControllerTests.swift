@@ -352,3 +352,29 @@ final class SpoofTimerControllerTests: XCTestCase {
         XCTAssertEqual(freshController.finishedMessage, "Real location restored")
     }
 }
+
+final class RoutePathTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func testPacingUsesDistanceAndCatchesUpAfterSuspension() throws {
+        let points = [0.0, 0.001, 0.001, 0.01].map { CLLocationCoordinate2D(latitude: 0, longitude: $0) }
+        let path = try XCTUnwrap(RoutePath(points))
+        let end = start.addingTimeInterval(100)
+        for seconds in [-1.0, 0, 10, 50, 98, 100, 120] {
+            let position = path.position(at: start.addingTimeInterval(seconds), from: start, until: end)
+            XCTAssertEqual(position.longitude, min(100, max(0, seconds)) / 10_000, accuracy: 0.000001)
+        }
+    }
+
+    func testPathFollowsBendsAndRejectsZeroDistance() throws {
+        let a = CLLocationCoordinate2D(latitude: 0, longitude: 0)
+        let b = CLLocationCoordinate2D(latitude: 0, longitude: 0.01)
+        let c = CLLocationCoordinate2D(latitude: 0.01, longitude: 0.01)
+        XCTAssertNil(RoutePath([a, a]))
+        let route = try XCTUnwrap(RoutePath([a, b, c]))
+        let position = route.position(at: start.addingTimeInterval(75), from: start, until: start.addingTimeInterval(100))
+        XCTAssertEqual(position.longitude, b.longitude, accuracy: 0.000001)
+        XCTAssertGreaterThan(position.latitude, 0)
+        XCTAssertLessThan(position.latitude, c.latitude)
+    }
+}

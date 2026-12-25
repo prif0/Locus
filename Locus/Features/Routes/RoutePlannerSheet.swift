@@ -5,8 +5,13 @@ struct RoutePlannerSheet: View {
     @Binding var start: CLLocationCoordinate2D?
     @Binding var end: CLLocationCoordinate2D?
     @Binding var isRouting: Bool
+    @Binding var scheduled: Bool
+    @Binding var arrival: Date
+    var onEditEndpoints: () -> Void
+    let hasRoute: Bool
+    let hasDrawing: Bool
     var onBuild: () -> Void
-    var onPlay: () -> Void
+    var onPlay: (Date?) -> Void
     var onImportGPX: () -> Void
     var onExportGPX: () -> Void
     var onUseDrawn: () -> Void
@@ -17,11 +22,44 @@ struct RoutePlannerSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Trip timing") {
+                    Picker("Pace", selection: $scheduled) {
+                        Text(session.travelMode.title).tag(false)
+                        Text("Arrive at").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    if scheduled {
+                        DatePicker("Arrival", selection: $arrival, in: Date.now...,
+                                   displayedComponents: [.date, .hourAndMinute])
+                        Text("Movement is spread over the route until this time. You’ll stay at the destination until spoofing stops.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        onPlay(scheduled ? arrival : nil)
+                    } label: {
+                        Label("Follow route", systemImage: "play.fill")
+                    }
+                    .disabled(!hasRoute || isRouting)
+                    if !hasRoute {
+                        Text("Build a route below, draw a path on the map or import a GPX file.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Road route") {
-                    Button("Use current pin / spoof as start") {
-                        start = session.simulated ?? session.pin
+                    Button("Start at current location") {
+                        onEditEndpoints()
+                        start = session.simulated ?? session.realCoordinate
+                    }
+                    .disabled(session.simulated == nil && session.realCoordinate == nil)
+                    Button("Use current pin as start") {
+                        onEditEndpoints()
+                        start = session.pin
                     }
                     Button("Use current pin as end") {
+                        onEditEndpoints()
                         end = session.pin
                     }
                     LabeledContent("Start") {
@@ -39,18 +77,18 @@ struct RoutePlannerSheet: View {
                             Label("Build walk/drive route on roads", systemImage: "road.lanes")
                         }
                     }
-                    .disabled(isRouting)
+                    .disabled(isRouting || start == nil || end == nil)
                 }
 
-                Section("Play / draw / GPX") {
+                .disabled(isRouting)
+
+                Section("Draw / GPX") {
                     Button {
                         onUseDrawn()
                     } label: {
                         Label("Use drawn path from map", systemImage: "pencil.tip")
                     }
-                    Button(action: onPlay) {
-                        Label("Follow route", systemImage: "play.fill")
-                    }
+                    .disabled(!hasDrawing || isRouting)
                     Button(action: onImportGPX) {
                         Label("Import GPX", systemImage: "square.and.arrow.down")
                     }
@@ -60,7 +98,7 @@ struct RoutePlannerSheet: View {
                 }
 
                 Section {
-                    Text("Routes follow Apple Maps roads/footpaths for the selected travel mode. Speed gets light random variation so motion looks less robotic.")
+                    Text("Your travel mode selects roads or footpaths. Choosing an arrival time overrides the usual speed. iOS suspension or a lost tunnel can delay updates.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

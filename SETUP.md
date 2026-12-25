@@ -39,4 +39,4 @@ Install [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044), c
 
 ## 4. Teleport
 
-On Wi‑Fi: drop a pin → **Teleport**. Then joystick / routes / GPX work; the session can continue on cellular.
+On Wi‑Fi: drop a pin → **Teleport**. Then routes and GPX work; the session can continue on cellular.

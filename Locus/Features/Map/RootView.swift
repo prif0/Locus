@@ -229,12 +229,16 @@ struct BottomControlsView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            if session.joystickActive {
-                JoystickPad { vector in
-                    session.updateJoystick(vector: vector)
+            if let arrival = session.routeArrival {
+                HStack {
+                    Label("Arrive at", systemImage: "flag.checkered")
+                    Text(arrival, style: .time).monospacedDigit()
+                    Spacer()
+                    Button("End Route") { session.cancelRoute() }
+                        .frame(minHeight: 44)
+                        .accessibilityHint("Stay at the current simulated position")
                 }
-                .frame(width: 148, height: 148)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .font(.subheadline.weight(.semibold))
             }
 
             if isTimerActive {
@@ -257,6 +261,8 @@ struct BottomControlsView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(mode.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
                 Spacer(minLength: 0)
             }
@@ -267,28 +273,7 @@ struct BottomControlsView: View {
                 trayIcon("timer") { showTimer = true }
                     .accessibilityLabel("Spoofing duration")
 
-                Button {
-                    if session.joystickActive {
-                        session.stopJoystick()
-                    } else {
-                        session.startJoystick(pairing: pairing)
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "dot.circle.and.hand.point.up.left.fill")
-                        Text(session.joystickActive ? "On" : "Joy")
-                            .lineLimit(1)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(session.joystickActive ? .black : .primary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(
-                        Capsule().fill(session.joystickActive ? LocusTheme.accentSecondary : Color.primary.opacity(0.08))
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
+                Spacer(minLength: 0)
 
                 if session.isSpoofing || isTimerActive || session.status.isDropped {
                     Button {

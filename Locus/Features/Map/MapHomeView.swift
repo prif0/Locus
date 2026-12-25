@@ -14,6 +14,8 @@ struct MapHomeView: View {
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     @State private var isRouting = false
     @State private var showRouteSheet = false
+    @State private var scheduled = false
+    @State private var arrival = Date()
     @State private var showGPXImporter = false
     @State private var drawnPath: [CLLocationCoordinate2D] = []
     @State private var drawMode = false
@@ -137,12 +139,17 @@ struct MapHomeView: View {
                 start: $routeStart,
                 end: $routeEnd,
                 isRouting: $isRouting,
+                scheduled: $scheduled,
+                arrival: $arrival,
+                onEditEndpoints: { routeCoords.removeAll() },
+                hasRoute: routeCoords.count > 1 || drawnPath.count > 1,
+                hasDrawing: drawnPath.count > 1,
                 onBuild: buildRoadRoute,
                 onPlay: playRoute,
                 onImportGPX: { showGPXImporter = true },
                 onExportGPX: exportGPX,
                 onUseDrawn: {
-                    routeCoords = RouteBuilder.sample(coordinates: drawnPath, every: 10)
+                    routeCoords = drawnPath
                     drawnPath.removeAll()
                     drawMode = false
                 }
@@ -260,8 +267,12 @@ struct MapHomeView: View {
                 session.mapStyleIndex = (session.mapStyleIndex + 1) % 3
             }
             chromeIconButton("point.topleft.down.to.point.bottomright.curvepath") {
+                if arrival <= Date() {
+                    arrival = Date(timeIntervalSince1970: ceil(Date().timeIntervalSince1970 / 60) * 60 + 900)
+                }
                 showRouteSheet = true
             }
+            .accessibilityLabel("Routes and arrival time")
             chromeIconButton("mappin.and.ellipse") {
                 showCoordinateSheet = true
             }
@@ -387,20 +398,20 @@ struct MapHomeView: View {
         }
     }
 
-    private func playRoute() {
+    private func playRoute(arrival: Date?) {
         let path = routeCoords.isEmpty ? drawnPath : routeCoords
-        guard path.count >= 2 else {
-            session.lastError = "Build or draw a route first."
+        guard let route = RoutePath(path) else {
+            session.lastError = "Choose a route with at least two distinct, valid points."
             return
         }
         showRouteSheet = false
-        session.followRoute(path, pairing: pairing)
+        session.followRoute(route, arrival: arrival, pairing: pairing)
     }
 
     private func importGPX(_ url: URL) {
         do {
             let coords = try GPXCodec.parse(url)
-            routeCoords = RouteBuilder.sample(coordinates: coords, every: 10)
+            routeCoords = coords
             if let first = coords.first {
                 session.pin = first
                 position = .region(MKCoordinateRegion(center: first, latitudinalMeters: 2000, longitudinalMeters: 2000))

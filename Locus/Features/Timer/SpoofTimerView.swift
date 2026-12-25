@@ -103,6 +103,7 @@ struct SpoofTimerView: View {
                                 pairingPath: pairing.pairingPath,
                                 deviceIP: TunnelConfig.targetIP
                             )
+                            session.cancelRoute()
                             session.track(target, pairing: pairing)
                         } catch {
                             actionError = error.localizedDescription

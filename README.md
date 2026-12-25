@@ -5,14 +5,13 @@ Free and open-source iPhone location teleport. Tap the map, search a place, or d
 <p align="center">
   <img src="docs/screenshots/map.png" alt="Locus map with spoof pin" width="180" />
   <img src="docs/screenshots/spoofing.png" alt="Locus spoofing in 3D" width="180" />
-  <img src="docs/screenshots/joystick.png" alt="Locus joystick controls" width="180" />
   <img src="docs/screenshots/route.png" alt="Locus route on map" width="180" />
 </p>
 
 ## Features
 
 - One-tap teleport (map pin or place search)
-- Live joystick — walk / run / cycle / drive with light speed variation
+- Schedule an arrival time or follow a route at walking, running, cycling or driving speed
 - Walk/Drive routing on real roads & footpaths (MapKit)
 - Draw a path or import / export GPX
 - Background keep-alive + live status bar + drop alerts
@@ -52,9 +51,15 @@ MIT. `Vendor/idevice` contains the idevice FFI (MIT). Locus is an independent op
 
 Based on [Ernarsan/Locus](https://github.com/Ernarsan/Locus) and [ChrisMack32/Locus](https://github.com/ChrisMack32/Locus).
 
+## Scheduled routes
+
+Open Routes. Select a start and end and build a road route, or use a drawn path or GPX track. Choose **Arrive at**, set the local date and time, then tap **Follow route**. Locus advances by the same fraction of the total distance as the time elapsed. It stays at the destination on arrival. **End Route** holds the current position. **Stop** ends spoofing.
+
+A separate countdown must finish after the planned arrival. When iOS suspends Locus or the tunnel drops, movement catches up to the schedule once execution and connectivity return. The exact arrival time cannot be guaranteed during an interruption.
+
 ## Duration and recovery
 
-Drop a pin, then open the timer. Choose **Unlimited** for no deadline or **Countdown** for a preset or a **Custom** duration from 5 seconds through 24 hours. You can also enter coordinates manually. Teleport, routes and joystick use the same background location session. Pause freezes only the countdown. Stop cancels movement and retries, then requests your real location.
+Drop a pin, then open the timer. Choose **Unlimited** for no deadline or **Countdown** for a preset or a **Custom** duration from 5 seconds through 24 hours. You can also enter coordinates manually. Teleport and routes use the same background location session. Pause freezes only the countdown. Stop cancels movement and retries, then requests your real location.
 
 Allow location access for background use and notifications for expiry reminders. Locus requests background location updates during a session and retains the existing audio support for timed sessions and pairing. These features use battery. [iOS can still suspend or terminate apps](https://developer.apple.com/documentation/corelocation/handling-location-updates-in-the-background), including while locked. Unlimited means no scheduled stop. It cannot survive a force-quit as a running process.
 

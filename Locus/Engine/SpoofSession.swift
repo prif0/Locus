@@ -77,7 +77,7 @@ final class SpoofSession: ObservableObject {
     @Published var mapStyleIndex: Int = 0
     @Published var lastError: String?
     @Published var isBusy = false
-    @Published var joystickActive = false
+    @Published private(set) var routeArrival: Date?
 
     @Published var favorites: [SavedPlace] = []
     @Published var recents: [SavedPlace] = []
@@ -87,10 +87,8 @@ final class SpoofSession: ObservableObject {
     private var retryDelay: TimeInterval = 2
     private var generation = 0
     private var canSend: Bool { countdown?.hasExpired != true && countdown?.isClearing != true }
-    private var joystickTimer: Timer?
     private var routeTask: Task<Void, Never>?
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
-    private var joystickVector: CGVector = .zero
     private let locationKeeper = BackgroundKeepAlive()
 
     private let favoritesKey = "locus.favorites"
@@ -112,15 +110,14 @@ final class SpoofSession: ObservableObject {
             lastError = "Import an RPPairing file in Settings first."
             return
         }
+        cancelRoute()
         pin = coordinate
         apply(coordinate, pairing: pairing, markRecent: true)
     }
 
     func endSimulation() {
         generation += 1
-        routeTask?.cancel()
-        routeTask = nil
-        stopJoystick()
+        cancelRoute()
         resendTimer?.invalidate()
         resendTimer = nil
         simulated = nil
@@ -146,70 +143,50 @@ final class SpoofSession: ObservableObject {
         locationKeeper.start()
     }
 
-    func startJoystick(pairing: PairingStore) {
+    func cancelRoute() {
+        routeTask?.cancel()
+        routeTask = nil
+        routeArrival = nil
+    }
+
+    func followRoute(_ path: RoutePath, arrival: Date?, pairing: PairingStore) {
         guard pairing.hasPairingFile else {
             lastError = "Import an RPPairing file in Settings first."
             return
         }
-        let start = simulated ?? pin ?? locationKeeper.lastKnownCoordinate
-        guard let start else {
-            lastError = "Drop a pin or teleport somewhere before using the joystick."
+        let start = Date()
+        let end = arrival ?? start.addingTimeInterval(path.length / travelMode.baseSpeed)
+        guard end > start else {
+            lastError = "Choose an arrival time in the future."
             return
         }
-        if simulated == nil {
-            apply(start, pairing: pairing, markRecent: false)
+        if case .running(let deadline, _) = countdown?.state, deadline <= end {
+            lastError = "Extend or pause the spoofing timer before starting this route."
+            return
         }
-        joystickActive = true
-        joystickTimer?.invalidate()
-        joystickTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.tickJoystick(pairing: pairing)
-            }
-        }
-    }
-
-    func updateJoystick(vector: CGVector) {
-        joystickVector = vector
-    }
-
-    func stopJoystick() {
-        joystickActive = false
-        joystickVector = .zero
-        joystickTimer?.invalidate()
-        joystickTimer = nil
-    }
-
-    func followRoute(_ coordinates: [CLLocationCoordinate2D], pairing: PairingStore) {
-        guard pairing.hasPairingFile, coordinates.count >= 2 else { return }
-        routeTask?.cancel()
-        stopJoystick()
-        let mode = travelMode
+        cancelRoute()
+        apply(path.position(at: start, from: start, until: end), pairing: pairing, markRecent: true)
+        guard isSpoofing else { return }
+        routeArrival = end
         routeTask = Task { [weak self] in
-            guard let self else { return }
-            var previous = coordinates[0]
-            guard !Task.isCancelled else { return }
-            self.apply(previous, pairing: pairing, markRecent: true)
-            for next in coordinates.dropFirst() {
-                if Task.isCancelled { break }
-                let distance = CLLocation(latitude: previous.latitude, longitude: previous.longitude)
-                    .distance(from: CLLocation(latitude: next.latitude, longitude: next.longitude))
-                var speed = mode.baseSpeed * Double.random(in: 0.88...1.12)
-                speed = max(0.8, speed)
-                let stepMeters: CLLocationDistance = min(12, max(4, speed * 0.5))
-                let steps = max(1, Int(ceil(distance / stepMeters)))
-                for i in 1...steps {
-                    if Task.isCancelled { break }
-                    let t = Double(i) / Double(steps)
-                    let coord = CLLocationCoordinate2D(
-                        latitude: previous.latitude + (next.latitude - previous.latitude) * t,
-                        longitude: previous.longitude + (next.longitude - previous.longitude) * t
-                    )
-                    let delay = stepMeters / speed
-                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                    guard !Task.isCancelled else { return }
-                    self.apply(coord, pairing: pairing, markRecent: false)
+            while !Task.isCancelled {
+                let delay = min(1, max(0.05, end.timeIntervalSinceNow))
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard let self, !Task.isCancelled, self.canSend else { return }
+                if self.status == .reconnecting {
+                    if Date() >= end {
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    }
+                    continue
                 }
-                previous = next
+                // Sample the absolute timeline, including any time spent suspended.
+                let now = Date()
+                self.apply(path.position(at: now, from: start, until: end), pairing: pairing, markRecent: false)
+                if now >= end && self.status == .active {
+                    self.routeArrival = nil
+                    self.routeTask = nil
+                    return
+                }
             }
         }
     }
@@ -313,19 +290,6 @@ final class SpoofSession: ObservableObject {
         }
     }
 
-    private func tickJoystick(pairing: PairingStore) {
-        guard joystickActive, let current = simulated else { return }
-        let magnitude = hypot(joystickVector.dx, joystickVector.dy)
-        guard magnitude > 0.08 else { return }
-        let nx = joystickVector.dx / magnitude
-        let ny = -joystickVector.dy / magnitude
-        let speed = travelMode.baseSpeed * min(1.0, magnitude) * Double.random(in: 0.9...1.1)
-        let dt = 0.25
-        let meters = speed * dt
-        let next = offset(coordinate: current, eastMeters: nx * meters, northMeters: ny * meters)
-        apply(next, pairing: pairing, markRecent: false)
-    }
-
     func track(_ coordinate: CLLocationCoordinate2D, pairing: PairingStore) {
         let starting = simulated == nil
         simulated = coordinate
@@ -427,12 +391,5 @@ final class SpoofSession: ObservableObject {
         content.sound = .default
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
-    }
-
-    private func offset(coordinate: CLLocationCoordinate2D, eastMeters: Double, northMeters: Double) -> CLLocationCoordinate2D {
-        let earth = 6378137.0
-        let dLat = northMeters / earth * (180 / .pi)
-        let dLon = eastMeters / (earth * cos(coordinate.latitude * .pi / 180)) * (180 / .pi)
-        return CLLocationCoordinate2D(latitude: coordinate.latitude + dLat, longitude: coordinate.longitude + dLon)
     }
 }

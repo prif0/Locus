@@ -19,31 +19,60 @@ enum RouteBuilder {
         guard let route = response.routes.first else {
             throw NSError(domain: "Locus", code: 1, userInfo: [NSLocalizedDescriptionKey: "No route found"])
         }
-        return sample(polyline: route.polyline, every: 12)
-    }
-
-    static func sample(polyline: MKPolyline, every meters: CLLocationDistance) -> [CLLocationCoordinate2D] {
+        let polyline = route.polyline
         var coords = [CLLocationCoordinate2D](repeating: .init(), count: polyline.pointCount)
         polyline.getCoordinates(&coords, range: NSRange(location: 0, length: polyline.pointCount))
-        return sample(coordinates: coords, every: meters)
+        return coords
+    }
+}
+
+/// Index the actual path once so GPX point density cannot change the pace.
+struct RoutePath {
+    private let points: [CLLocationCoordinate2D]
+    private let distances: [Double]
+    let length: Double
+
+    init?(_ coordinates: [CLLocationCoordinate2D]) {
+        guard let first = coordinates.first, coordinates.allSatisfy({ CLLocationCoordinate2DIsValid($0) }) else { return nil }
+        var path = [first]
+        var offsets = [0.0]
+        var previous = CLLocation(latitude: first.latitude, longitude: first.longitude)
+        var total = 0.0
+        for point in coordinates.dropFirst() {
+            let next = CLLocation(latitude: point.latitude, longitude: point.longitude)
+            let distance = previous.distance(from: next)
+            guard distance > 0 else { continue }
+            total += distance
+            offsets.append(total)
+            path.append(point)
+            previous = next
+        }
+        guard total > 0 else { return nil }
+        points = path
+        distances = offsets
+        length = total
     }
 
-    static func sample(coordinates: [CLLocationCoordinate2D], every meters: CLLocationDistance) -> [CLLocationCoordinate2D] {
-        guard coordinates.count > 1 else { return coordinates }
-        var sampled = [coordinates[0]]
-        for (a, b) in zip(coordinates, coordinates.dropFirst()) {
-            let dist = CLLocation(latitude: a.latitude, longitude: a.longitude)
-                .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
-            let steps = max(1, Int(ceil(dist / meters)))
-            for i in 1...steps {
-                let t = Double(i) / Double(steps)
-                sampled.append(CLLocationCoordinate2D(
-                    latitude: a.latitude + (b.latitude - a.latitude) * t,
-                    longitude: a.longitude + (b.longitude - a.longitude) * t
-                ))
-            }
+    func position(at time: Date, from start: Date, until arrival: Date) -> CLLocationCoordinate2D {
+        if time >= arrival { return points[points.count - 1] }
+        if time <= start { return points[0] }
+        let target = length * (time.timeIntervalSince(start) / arrival.timeIntervalSince(start))
+        var low = 0
+        var high = points.count - 1
+        while high - low > 1 {
+            let mid = (low + high) / 2
+            if distances[mid] <= target { low = mid } else { high = mid }
         }
-        return sampled
+        let fraction = (target - distances[low]) / (distances[high] - distances[low])
+        let a = points[low], b = points[high]
+        var delta = b.longitude - a.longitude
+        if delta > 180 { delta -= 360 }
+        if delta < -180 { delta += 360 }
+        var longitude = a.longitude + fraction * delta
+        if longitude > 180 { longitude -= 360 }
+        if longitude < -180 { longitude += 360 }
+        return CLLocationCoordinate2D(latitude: a.latitude + fraction * (b.latitude - a.latitude),
+                                      longitude: longitude)
     }
 }
 
