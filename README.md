@@ -53,7 +53,7 @@ Based on [Ernarsan/Locus](https://github.com/Ernarsan/Locus) and [ChrisMack32/Lo
 
 ## Scheduled routes
 
-Open Routes. Select a start and end and build a road route, or use a drawn path or GPX track. Choose **Arrive at**, set the local date and time, then tap **Follow route**. Locus advances by the same fraction of the total distance as the time elapsed. It stays at the destination on arrival. **End Route** holds the current position. **Stop** ends spoofing.
+Open Routes. Select a start and end and build a road route, or use a drawn path or GPX track. Choose **Arrive at**, set the local date and time, then tap **Follow route**. Locus advances by the same fraction of the total distance as the time elapsed. Tap **Arrive at** on the map during a trip and save a new time to adjust the remaining speed without restarting. Locus stays at the destination on arrival. **End Route** holds the current position. **Stop** ends spoofing.
 
 A separate countdown must finish after the planned arrival. When iOS suspends Locus or the tunnel drops, movement catches up to the schedule once execution and connectivity return. The exact arrival time cannot be guaranteed during an interruption.
 

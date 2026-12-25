@@ -77,7 +77,9 @@ final class SpoofSession: ObservableObject {
     @Published var mapStyleIndex: Int = 0
     @Published var lastError: String?
     @Published var isBusy = false
-    @Published private(set) var routeArrival: Date?
+    @Published private var routeSchedule: RouteSchedule?
+    var routeArrival: Date? { routeSchedule?.arrival }
+    private var confirmedProgress = 0.0
 
     @Published var favorites: [SavedPlace] = []
     @Published var recents: [SavedPlace] = []
@@ -146,7 +148,25 @@ final class SpoofSession: ObservableObject {
     func cancelRoute() {
         routeTask?.cancel()
         routeTask = nil
-        routeArrival = nil
+        routeSchedule = nil
+        confirmedProgress = 0
+    }
+
+    private func arrivalError(_ arrival: Date, now: Date) -> String? {
+        guard arrival > now else { return "Choose an arrival time in the future." }
+        if case .running(let deadline, _) = countdown?.state, deadline <= arrival {
+            return "Choose a time before the spoofing timer ends, or extend or pause the timer."
+        }
+        return nil
+    }
+
+    func changeArrival(to arrival: Date) -> String? {
+        let now = Date()
+        guard routeSchedule != nil else { return "This route has ended." }
+        if let error = arrivalError(arrival, now: now) { return error }
+        // Anchor to the last successful update, even if the tunnel is reconnecting.
+        routeSchedule = RouteSchedule(start: now, arrival: arrival, startFraction: confirmedProgress)
+        return nil
     }
 
     func followRoute(_ path: RoutePath, arrival: Date?, pairing: PairingStore) {
@@ -156,35 +176,26 @@ final class SpoofSession: ObservableObject {
         }
         let start = Date()
         let end = arrival ?? start.addingTimeInterval(path.length / travelMode.baseSpeed)
-        guard end > start else {
-            lastError = "Choose an arrival time in the future."
-            return
-        }
-        if case .running(let deadline, _) = countdown?.state, deadline <= end {
-            lastError = "Extend or pause the spoofing timer before starting this route."
+        if let error = arrivalError(end, now: start) {
+            lastError = error
             return
         }
         cancelRoute()
-        apply(path.position(at: start, from: start, until: end), pairing: pairing, markRecent: true)
+        apply(path.position(at: 0), pairing: pairing, markRecent: true)
         guard isSpoofing else { return }
-        routeArrival = end
+        routeSchedule = RouteSchedule(start: start, arrival: end)
         routeTask = Task { [weak self] in
-            while !Task.isCancelled {
-                let delay = min(1, max(0.05, end.timeIntervalSinceNow))
-                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                guard let self, !Task.isCancelled, self.canSend else { return }
-                if self.status == .reconnecting {
-                    if Date() >= end {
-                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                    }
-                    continue
-                }
-                // Sample the absolute timeline, including any time spent suspended.
-                let now = Date()
-                self.apply(path.position(at: now, from: start, until: end), pairing: pairing, markRecent: false)
-                if now >= end && self.status == .active {
-                    self.routeArrival = nil
-                    self.routeTask = nil
+            while !Task.isCancelled, let deadline = self?.routeArrival {
+                let delay = deadline.timeIntervalSinceNow
+                do { try await Task.sleep(for: .seconds(delay > 0 ? min(1, delay) : 1)) } catch { return }
+                guard let self, !Task.isCancelled, self.canSend, let schedule = self.routeSchedule else { return }
+                if self.status == .reconnecting { continue }
+                let progress = max(self.confirmedProgress, schedule.fraction(at: Date()))
+                self.apply(path.position(at: progress), pairing: pairing, markRecent: false)
+                guard self.status == .active else { continue }
+                self.confirmedProgress = progress
+                if progress >= 1 {
+                    self.cancelRoute()
                     return
                 }
             }

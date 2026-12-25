@@ -26,6 +26,19 @@ enum RouteBuilder {
     }
 }
 
+struct RouteSchedule {
+    let start: Date
+    let arrival: Date
+    var startFraction: Double = 0
+
+    func fraction(at time: Date) -> Double {
+        if time >= arrival { return 1 }
+        if time <= start { return startFraction }
+        let elapsed = time.timeIntervalSince(start) / arrival.timeIntervalSince(start)
+        return startFraction + (1 - startFraction) * elapsed
+    }
+}
+
 /// Index the actual path once so GPX point density cannot change the pace.
 struct RoutePath {
     private let points: [CLLocationCoordinate2D]
@@ -53,10 +66,10 @@ struct RoutePath {
         length = total
     }
 
-    func position(at time: Date, from start: Date, until arrival: Date) -> CLLocationCoordinate2D {
-        if time >= arrival { return points[points.count - 1] }
-        if time <= start { return points[0] }
-        let target = length * (time.timeIntervalSince(start) / arrival.timeIntervalSince(start))
+    func position(at progress: Double) -> CLLocationCoordinate2D {
+        if progress >= 1 { return points[points.count - 1] }
+        if progress <= 0 { return points[0] }
+        let target = length * progress
         var low = 0
         var high = points.count - 1
         while high - low > 1 {

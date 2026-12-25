@@ -218,6 +218,10 @@ struct BottomControlsView: View {
     @Binding var showPlaces: Bool
     @Binding var showTimer: Bool
 
+    @State private var editingArrival = false
+    @State private var proposedArrival = Date()
+    @State private var arrivalError: String?
+
     private let trayShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
     private var isTimerActive: Bool {
@@ -231,8 +235,21 @@ struct BottomControlsView: View {
         VStack(spacing: 12) {
             if let arrival = session.routeArrival {
                 HStack {
-                    Label("Arrive at", systemImage: "flag.checkered")
-                    Text(arrival, style: .time).monospacedDigit()
+                    Button {
+                        proposedArrival = max(arrival, Date())
+                        arrivalError = nil
+                        editingArrival = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("Arrive at")
+                            Text(arrival, style: .time).monospacedDigit()
+                            Image(systemName: "pencil")
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Change arrival time")
+                    .accessibilityValue(Text(arrival, style: .time))
                     Spacer()
                     Button("End Route") { session.cancelRoute() }
                         .frame(minHeight: 44)
@@ -319,6 +336,41 @@ struct BottomControlsView: View {
         .locusGlass(.regular, in: trayShape)
         // Whole tray absorbs taps so near-misses don't fall through to the map.
         .contentShape(trayShape)
+        .sheet(isPresented: $editingArrival) {
+            NavigationStack {
+                Form {
+                    Section {
+                        DatePicker("Arrive at", selection: $proposedArrival,
+                                   displayedComponents: [.date, .hourAndMinute])
+                        if let arrivalError {
+                            Text(arrivalError).foregroundStyle(.red)
+                        }
+                    } footer: {
+                        Text("You’ll keep moving while you edit. Saving changes the speed for the rest of the route.")
+                    }
+                }
+                .navigationTitle("Change Arrival")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { editingArrival = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            guard let minute = Calendar.current.dateInterval(of: .minute, for: proposedArrival) else { return }
+                            arrivalError = session.changeArrival(to: minute.start)
+                            if arrivalError == nil { editingArrival = false }
+                        }
+                        .disabled(proposedArrival == session.routeArrival)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .onChange(of: proposedArrival) { _, _ in arrivalError = nil }
+        }
+        .onChange(of: session.routeArrival) { _, arrival in
+            if arrival == nil { editingArrival = false }
+        }
     }
 
     private var compactTimerBanner: some View {

@@ -360,10 +360,26 @@ final class RoutePathTests: XCTestCase {
         let points = [0.0, 0.001, 0.001, 0.01].map { CLLocationCoordinate2D(latitude: 0, longitude: $0) }
         let path = try XCTUnwrap(RoutePath(points))
         let end = start.addingTimeInterval(100)
+        let schedule = RouteSchedule(start: start, arrival: end)
         for seconds in [-1.0, 0, 10, 50, 98, 100, 120] {
-            let position = path.position(at: start.addingTimeInterval(seconds), from: start, until: end)
+            let position = path.position(at: schedule.fraction(at: start.addingTimeInterval(seconds)))
             XCTAssertEqual(position.longitude, min(100, max(0, seconds)) / 10_000, accuracy: 0.000001)
         }
+    }
+
+    func testAdjustingArrivalTwicePreservesProgress() {
+        let initial = RouteSchedule(start: start, arrival: start.addingTimeInterval(100))
+        let edit = start.addingTimeInterval(40)
+        let faster = RouteSchedule(start: edit, arrival: edit.addingTimeInterval(30),
+                                   startFraction: initial.fraction(at: edit))
+        XCTAssertEqual(faster.fraction(at: edit), 0.4, accuracy: 1e-9)
+        let secondEdit = edit.addingTimeInterval(15)
+        XCTAssertEqual(faster.fraction(at: secondEdit), 0.7, accuracy: 1e-9)
+        let slower = RouteSchedule(start: secondEdit, arrival: secondEdit.addingTimeInterval(90),
+                                   startFraction: faster.fraction(at: secondEdit))
+        XCTAssertEqual(slower.fraction(at: secondEdit), 0.7, accuracy: 1e-9)
+        XCTAssertEqual(slower.fraction(at: secondEdit.addingTimeInterval(45)), 0.85, accuracy: 1e-9)
+        XCTAssertEqual(slower.fraction(at: slower.arrival), 1)
     }
 
     func testPathFollowsBendsAndRejectsZeroDistance() throws {
@@ -372,7 +388,7 @@ final class RoutePathTests: XCTestCase {
         let c = CLLocationCoordinate2D(latitude: 0.01, longitude: 0.01)
         XCTAssertNil(RoutePath([a, a]))
         let route = try XCTUnwrap(RoutePath([a, b, c]))
-        let position = route.position(at: start.addingTimeInterval(75), from: start, until: start.addingTimeInterval(100))
+        let position = route.position(at: 0.75)
         XCTAssertEqual(position.longitude, b.longitude, accuracy: 0.000001)
         XCTAssertGreaterThan(position.latitude, 0)
         XCTAssertLessThan(position.latitude, c.latitude)
