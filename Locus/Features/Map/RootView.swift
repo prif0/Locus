@@ -234,6 +234,18 @@ struct BottomControlsView: View {
     var body: some View {
         VStack(spacing: 12) {
             if let arrival = session.routeArrival {
+                if let departure = session.pendingDeparture {
+                    HStack {
+                        Label("Departs", systemImage: "clock")
+                        Text(departure, style: .relative)
+                        Spacer()
+                        Text(departure, style: .time)
+                    }.font(.subheadline.monospacedDigit())
+                } else {
+                    ProgressView(value: session.confirmedProgress)
+                        .tint(LocusTheme.accent)
+                        .accessibilityLabel("Trip progress")
+                }
                 HStack {
                     Button {
                         proposedArrival = max(arrival, Date())

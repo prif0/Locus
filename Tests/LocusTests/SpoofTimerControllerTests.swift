@@ -382,6 +382,24 @@ final class RoutePathTests: XCTestCase {
         XCTAssertEqual(slower.fraction(at: slower.arrival), 1)
     }
 
+    func testSavedTripReplayAndTraffic() throws {
+        let trip = SavedTrip(name: "Morning", mode: .drive, traffic: true, path: [
+            .init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 1)
+        ])
+        let copy = try JSONDecoder().decode(SavedTrip.self, from: JSONEncoder().encode(trip))
+        XCTAssertEqual(copy.coordinates.last?.longitude, 1)
+        XCTAssertEqual(copy.mode, "drive")
+        let schedule = RouteSchedule(start: start, arrival: start.addingTimeInterval(100), traffic: copy.traffic)
+        XCTAssertEqual(schedule.fraction(at: start.addingTimeInterval(-50)), 0)
+        var progress = 0.0
+        for second in 1...100 {
+            let next = schedule.fraction(at: start.addingTimeInterval(Double(second)))
+            XCTAssertGreaterThan(next, progress)
+            progress = next
+        }
+        XCTAssertEqual(progress, 1)
+    }
+
     func testPathFollowsBendsAndRejectsZeroDistance() throws {
         let a = CLLocationCoordinate2D(latitude: 0, longitude: 0)
         let b = CLLocationCoordinate2D(latitude: 0, longitude: 0.01)

@@ -51,6 +51,12 @@ MIT. `Vendor/idevice` contains the idevice FFI (MIT). Locus is an independent op
 
 Based on [Ernarsan/Locus](https://github.com/Ernarsan/Locus) and [ChrisMack32/Locus](https://github.com/ChrisMack32/Locus).
 
+## Locus Pro 2.0
+
+In Routes, add intermediate pins in order, build the road route, and save it under a name. Load a saved trip and tap Follow route to replay it. Swipe to delete. Saved paths stay on the device in a protected file. Stop pins are waypoints, with no timed layover.
+
+Depart later holds the start until the selected time while the app can run. This is an in-memory schedule, not a system wake alarm. Simulate traffic varies pace mathematically, without a live traffic feed. It adds 25% to the default duration and respects a chosen arrival time.
+
 ## Scheduled routes
 
 Open Routes. Select a start and end and build a road route, or use a drawn path or GPX track. Choose **Arrive at**, set the local date and time, then tap **Follow route**. Locus advances by the same fraction of the total distance as the time elapsed. Tap **Arrive at** on the map during a trip and save a new time to adjust the remaining speed without restarting. Locus stays at the destination on arrival. **End Route** holds the current position. **Stop** ends spoofing.

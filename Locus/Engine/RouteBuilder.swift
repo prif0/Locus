@@ -26,16 +26,46 @@ enum RouteBuilder {
     }
 }
 
+struct SavedTrip: Codable, Identifiable {
+    let id: UUID
+    let name: String
+    let mode: String
+    let traffic: Bool
+    let points: [[Double]]
+
+    init(name: String, mode: TravelMode, traffic: Bool, path: [CLLocationCoordinate2D]) {
+        self.id = UUID()
+        self.name = name
+        self.mode = mode.rawValue
+        self.traffic = traffic
+        self.points = path.map { [$0.latitude, $0.longitude] }
+    }
+
+    var coordinates: [CLLocationCoordinate2D] {
+        points.compactMap { $0.count == 2 ? CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) : nil }
+    }
+
+    static let url = URL.documentsDirectory.appending(path: "LocusTrips.json")
+    static func load() throws -> [SavedTrip] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return try JSONDecoder().decode([SavedTrip].self, from: Data(contentsOf: url))
+    }
+}
+
 struct RouteSchedule {
     let start: Date
     let arrival: Date
     var startFraction: Double = 0
+    var traffic = false
 
     func fraction(at time: Date) -> Double {
         if time >= arrival { return 1 }
         if time <= start { return startFraction }
         let elapsed = time.timeIntervalSince(start) / arrival.timeIntervalSince(start)
-        return startFraction + (1 - startFraction) * elapsed
+        // Oscillating speed stays positive and integrates to the full distance.
+        let phase = 8 * Double.pi
+        let paced = traffic ? elapsed - 0.85 * sin(phase * elapsed) / phase : elapsed
+        return startFraction + (1 - startFraction) * paced
     }
 }
 

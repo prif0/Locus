@@ -9,6 +9,10 @@ struct MapHomeView: View {
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
+    @State private var stops: [CLLocationCoordinate2D] = []
+    @State private var traffic = false
+    @State private var leaveLater = false
+    @State private var departure = Date()
     @State private var routeStart: CLLocationCoordinate2D?
     @State private var routeEnd: CLLocationCoordinate2D?
     @State private var routeCoords: [CLLocationCoordinate2D] = []
@@ -141,6 +145,19 @@ struct MapHomeView: View {
                 isRouting: $isRouting,
                 scheduled: $scheduled,
                 arrival: $arrival,
+                stops: $stops, traffic: $traffic, leaveLater: $leaveLater, departure: $departure,
+                path: routeCoords.isEmpty ? drawnPath : routeCoords,
+                onLoad: { coords in
+                    routeCoords = coords
+                    routeStart = coords.first
+                    routeEnd = coords.last
+                    stops.removeAll()
+                    drawnPath.removeAll()
+                    drawMode = false
+                    if let first = coords.first {
+                        position = .region(MKCoordinateRegion(center: first, latitudinalMeters: 3000, longitudinalMeters: 3000))
+                    }
+                },
                 onEditEndpoints: { routeCoords.removeAll() },
                 hasRoute: routeCoords.count > 1 || drawnPath.count > 1,
                 hasDrawing: drawnPath.count > 1,
@@ -267,6 +284,7 @@ struct MapHomeView: View {
                 session.mapStyleIndex = (session.mapStyleIndex + 1) % 3
             }
             chromeIconButton("point.topleft.down.to.point.bottomright.curvepath") {
+                if departure <= Date() { departure = Date().addingTimeInterval(300) }
                 if arrival <= Date() {
                     arrival = Date(timeIntervalSince1970: ceil(Date().timeIntervalSince1970 / 60) * 60 + 900)
                 }
@@ -384,7 +402,13 @@ struct MapHomeView: View {
         isRouting = true
         Task {
             do {
-                let coords = try await RouteBuilder.roadRoute(from: start, to: end, mode: session.travelMode)
+                let waypoints = [start] + stops + [end]
+                let mode = session.travelMode
+                var coords: [CLLocationCoordinate2D] = []
+                for (a, b) in zip(waypoints, waypoints.dropFirst()) {
+                    let leg = try await RouteBuilder.roadRoute(from: a, to: b, mode: mode)
+                    coords.append(contentsOf: leg)
+                }
                 await MainActor.run {
                     routeCoords = coords
                     isRouting = false
@@ -405,7 +429,7 @@ struct MapHomeView: View {
             return
         }
         showRouteSheet = false
-        session.followRoute(route, arrival: arrival, pairing: pairing)
+        session.followRoute(route, arrival: arrival, departure: leaveLater ? departure : nil, traffic: traffic, pairing: pairing)
     }
 
     private func importGPX(_ url: URL) {

@@ -79,7 +79,8 @@ final class SpoofSession: ObservableObject {
     @Published var isBusy = false
     @Published private var routeSchedule: RouteSchedule?
     var routeArrival: Date? { routeSchedule?.arrival }
-    private var confirmedProgress = 0.0
+    @Published private(set) var confirmedProgress = 0.0
+    @Published private(set) var pendingDeparture: Date?
 
     @Published var favorites: [SavedPlace] = []
     @Published var recents: [SavedPlace] = []
@@ -148,6 +149,7 @@ final class SpoofSession: ObservableObject {
     func cancelRoute() {
         routeTask?.cancel()
         routeTask = nil
+        pendingDeparture = nil
         routeSchedule = nil
         confirmedProgress = 0
     }
@@ -162,29 +164,44 @@ final class SpoofSession: ObservableObject {
 
     func changeArrival(to arrival: Date) -> String? {
         let now = Date()
-        guard routeSchedule != nil else { return "This route has ended." }
-        if let error = arrivalError(arrival, now: now) { return error }
+        guard let current = routeSchedule else { return "This route has ended." }
+        let anchor = max(now, pendingDeparture ?? now)
+        if let error = arrivalError(arrival, now: anchor) { return error }
         // Anchor to the last successful update, even if the tunnel is reconnecting.
-        routeSchedule = RouteSchedule(start: now, arrival: arrival, startFraction: confirmedProgress)
+        routeSchedule = RouteSchedule(start: anchor, arrival: arrival, startFraction: confirmedProgress, traffic: current.traffic)
         return nil
     }
 
-    func followRoute(_ path: RoutePath, arrival: Date?, pairing: PairingStore) {
+    func followRoute(_ path: RoutePath, arrival: Date?, departure: Date? = nil, traffic: Bool = false, pairing: PairingStore) {
         guard pairing.hasPairingFile else {
             lastError = "Import an RPPairing file in Settings first."
             return
         }
-        let start = Date()
-        let end = arrival ?? start.addingTimeInterval(path.length / travelMode.baseSpeed)
+        let now = Date()
+        let start = max(now, departure ?? now)
+        let end = arrival ?? start.addingTimeInterval(path.length / travelMode.baseSpeed * (traffic ? 1.25 : 1))
         if let error = arrivalError(end, now: start) {
             lastError = error
             return
         }
         cancelRoute()
-        apply(path.position(at: 0), pairing: pairing, markRecent: true)
-        guard isSpoofing else { return }
-        routeSchedule = RouteSchedule(start: start, arrival: end)
+        if start > now { pendingDeparture = start }
+        routeSchedule = RouteSchedule(start: start, arrival: end, traffic: traffic)
         routeTask = Task { [weak self] in
+            while start > Date() {
+                do { try await Task.sleep(for: .seconds(min(15, max(0, start.timeIntervalSinceNow)))) }
+                catch { return }
+            }
+            guard !Task.isCancelled, let schedule = self?.routeSchedule else { return }
+            guard self?.canSend == true, pairing.hasPairingFile else {
+                self?.cancelRoute()
+                return
+            }
+            self?.pendingDeparture = nil
+            let initial = schedule.fraction(at: Date())
+            self?.apply(path.position(at: initial), pairing: pairing, markRecent: true)
+            guard self?.isSpoofing == true else { self?.cancelRoute(); return }
+            if self?.status == .active { self?.confirmedProgress = initial }
             while !Task.isCancelled, let deadline = self?.routeArrival {
                 let delay = deadline.timeIntervalSinceNow
                 do { try await Task.sleep(for: .seconds(delay > 0 ? min(1, delay) : 1)) } catch { return }
