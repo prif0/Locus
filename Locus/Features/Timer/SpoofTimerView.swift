@@ -7,6 +7,7 @@ struct SpoofTimerView: View {
     @EnvironmentObject private var pairing: PairingStore
     @StateObject private var reverseGeocoder = ReverseGeocoder()
 
+    @State private var unlimited = false
     @State private var showCustomPicker = false
     @State private var showCoordinateSheet = false
     @State private var pendingPointChange: CLLocationCoordinate2D?
@@ -14,33 +15,56 @@ struct SpoofTimerView: View {
     @State private var actionError: String?
 
     private let presets: [(label: String, seconds: TimeInterval)] = [
-        ("30 с", 30),
-        ("1 мин", 60),
-        ("5 мин", 300),
-        ("15 мин", 900),
-        ("30 мин", 1800),
-        ("1 ч", 3600)
+        ("30 sec", 30),
+        ("1 min", 60),
+        ("5 min", 300),
+        ("15 min", 900),
+        ("30 min", 1800),
+        ("1 hr", 3600)
     ]
 
     var body: some View {
         VStack(spacing: 16) {
             headerRow
 
-            countdownDisplay
-
-            progressBar
+            if !isTimerActive {
+                Picker("Duration", selection: $unlimited) {
+                    Text("Countdown").tag(false)
+                    Text("Unlimited").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+            if unlimited {
+                Label("No time limit", systemImage: "infinity")
+                    .font(.title2.bold())
+                Text("Locus will keep trying to stay connected until you tap Stop. iOS may suspend it while locked or in the background.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                countdownDisplay
+                if isTimerActive { progressBar }
+            }
 
             targetLocationInfo
 
-            presetChipsSection
+            if !unlimited && !isTimerActive { presetChipsSection }
 
-            actionButtonsSection
+            if unlimited && session.isSpoofing {
+                Button("Stop Spoofing", role: .destructive) {
+                    session.stop(pairing: pairing)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+            } else {
+                actionButtonsSection
+                    .disabled(timerController.isClearing)
+            }
 
             if let errorMsg = timerError {
                 errorBanner(errorMsg)
             }
 
-            if let finishMsg = timerController.finishedMessage {
+            if !session.isSpoofing, let finishMsg = timerController.finishedMessage {
                 finishedBanner(finishMsg)
             }
         }
@@ -48,6 +72,7 @@ struct SpoofTimerView: View {
         .locusGlass(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .onAppear {
+            unlimited = session.isSpoofing && !isTimerActive
             updateGeocoding()
         }
         .onChange(of: session.pin?.latitude) { _, _ in
@@ -60,7 +85,7 @@ struct SpoofTimerView: View {
             CustomDurationPickerSheet(initialDuration: timerController.userSelectedDuration) { newDuration in
                 timerController.setDuration(newDuration)
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.large])
         }
         .sheet(isPresented: $showCoordinateSheet) {
             ManualCoordinateSheet(initialCoordinate: session.pin) { newCoord in
@@ -68,8 +93,8 @@ struct SpoofTimerView: View {
                 handlePinChanged()
             }
         }
-        .alert("Переместить симуляцию?", isPresented: $showMoveConfirmation) {
-            Button("Переместить сейчас", role: .none) {
+        .alert("Move simulated location?", isPresented: $showMoveConfirmation) {
+            Button("Move Now", role: .none) {
                 if let target = pendingPointChange {
                     Task {
                         do {
@@ -78,7 +103,7 @@ struct SpoofTimerView: View {
                                 pairingPath: pairing.pairingPath,
                                 deviceIP: TunnelConfig.targetIP
                             )
-                            session.simulated = target
+                            session.track(target, pairing: pairing)
                         } catch {
                             actionError = error.localizedDescription
                         }
@@ -86,16 +111,16 @@ struct SpoofTimerView: View {
                 }
                 pendingPointChange = nil
             }
-            Button("Отмена", role: .cancel) {
+            Button("Cancel", role: .cancel) {
                 if let active = timerController.activeCoordinate {
                     session.pin = active
                 }
                 pendingPointChange = nil
             }
         } message: {
-            Text("Таймер продолжит обратный отсчёт в новой точке.")
+            Text("The countdown will continue at the new location.")
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert("Error", isPresented: Binding(
             get: { actionError != nil },
             set: { if !$0 { actionError = nil } }
         )) {
@@ -109,7 +134,7 @@ struct SpoofTimerView: View {
 
     private var headerRow: some View {
         HStack {
-            Text("Таймер спуфинга")
+            Text("Spoofing Timer")
                 .font(.headline.weight(.semibold))
                 .foregroundStyle(.primary)
 
@@ -132,21 +157,23 @@ struct SpoofTimerView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(Capsule().fill(color.opacity(0.12)))
-        .accessibilityLabel("Статус таймера: \(text)")
+        .accessibilityLabel("Timer status: \(text)")
     }
 
     private var statusBadgeInfo: (Color, String) {
+        if session.status == .reconnecting { return (LocusTheme.statusWarn, "Reconnecting…") }
+        if unlimited { return session.isSpoofing ? (LocusTheme.statusGood, "Active") : (.secondary, "Ready") }
         switch timerController.state {
         case .idle:
-            return (.secondary, "Ожидание")
+            return (.secondary, "Idle")
         case .running:
-            return (LocusTheme.statusGood, "Активен")
+            return (LocusTheme.statusGood, "Running")
         case .paused:
-            return (LocusTheme.statusWarn, "На паузе")
+            return (LocusTheme.statusWarn, "Paused")
         case .finished:
-            return (LocusTheme.accent, "Завершён")
+            return (LocusTheme.accent, "Finished")
         case .failed:
-            return (LocusTheme.danger, "Ошибка")
+            return (LocusTheme.danger, "Error")
         }
     }
 
@@ -156,7 +183,7 @@ struct SpoofTimerView: View {
             .foregroundStyle(.primary)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .accessibilityLabel("Осталось времени: \(formattedRemainingTime)")
+            .accessibilityLabel("Time remaining: \(formattedRemainingTime)")
     }
 
     private var progressBar: some View {
@@ -204,9 +231,9 @@ struct SpoofTimerView: View {
                             .foregroundStyle(LocusTheme.accent)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Редактировать координаты вручную")
+                    .accessibilityLabel("Edit coordinates manually")
                 } else {
-                    Text("Выберите точку на карте")
+                    Text("Choose a point on the map")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -245,7 +272,7 @@ struct SpoofTimerView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isTimerActive)
-                    .accessibilityLabel("Установить время \(preset.label)")
+                    .accessibilityLabel("Set duration to \(preset.label)")
                 }
 
                 Button {
@@ -253,7 +280,7 @@ struct SpoofTimerView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "slider.horizontal.3")
-                        Text("Своё")
+                        Text("Custom")
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
@@ -264,7 +291,7 @@ struct SpoofTimerView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isTimerActive)
-                .accessibilityLabel("Настроить своё время")
+                .accessibilityLabel("Set a custom duration")
             }
         }
     }
@@ -279,7 +306,7 @@ struct SpoofTimerView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "minus.circle")
-                            Text("-1 мин")
+                            Text("-1 min")
                         }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(canDecreaseTime ? .primary : .secondary)
@@ -289,14 +316,14 @@ struct SpoofTimerView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!canDecreaseTime)
-                    .accessibilityLabel("Уменьшить время на 1 минуту")
+                    .accessibilityLabel("Subtract one minute")
 
                     Button {
                         timerController.adjustRemaining(by: 60)
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "plus.circle")
-                            Text("+1 мин")
+                            Text("+1 min")
                         }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -305,7 +332,7 @@ struct SpoofTimerView: View {
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Увеличить время на 1 минуту")
+                    .accessibilityLabel("Add one minute")
                 }
             }
 
@@ -318,7 +345,7 @@ struct SpoofTimerView: View {
                     } label: {
                         HStack {
                             Image(systemName: "play.fill")
-                            Text("Старт таймера")
+                            Text(unlimited ? "Start Spoofing" : "Start Timer")
                         }
                         .font(.headline.weight(.bold))
                         .foregroundStyle(.black)
@@ -328,7 +355,7 @@ struct SpoofTimerView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(targetCoordinate == nil || !pairing.hasPairingFile)
-                    .accessibilityLabel("Запустить таймер спуфинга")
+                    .accessibilityLabel(unlimited ? "Start unlimited spoofing" : "Start spoofing timer")
 
                 case .running:
                     Button {
@@ -336,7 +363,7 @@ struct SpoofTimerView: View {
                     } label: {
                         HStack {
                             Image(systemName: "pause.fill")
-                            Text("Пауза")
+                            Text("Pause")
                         }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -345,14 +372,14 @@ struct SpoofTimerView: View {
                         .background(Capsule().fill(Color.primary.opacity(0.12)))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Поставить таймер на паузу")
+                    .accessibilityLabel("Pause timer")
 
                     Button {
                         Task { await timerController.stop() }
                     } label: {
                         HStack {
                             Image(systemName: "stop.fill")
-                            Text("Стоп")
+                            Text("Stop")
                         }
                         .font(.headline.weight(.bold))
                         .foregroundStyle(.white)
@@ -361,7 +388,7 @@ struct SpoofTimerView: View {
                         .background(Capsule().fill(LocusTheme.danger))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Остановить таймер и сбросить локацию")
+                    .accessibilityLabel("Stop the timer and restore real location")
 
                 case .paused:
                     Button {
@@ -372,7 +399,7 @@ struct SpoofTimerView: View {
                     } label: {
                         HStack {
                             Image(systemName: "play.fill")
-                            Text("Продолжить")
+                            Text("Resume")
                         }
                         .font(.headline.weight(.bold))
                         .foregroundStyle(.black)
@@ -381,14 +408,14 @@ struct SpoofTimerView: View {
                         .background(Capsule().fill(LocusTheme.accent))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Продолжить работу таймера")
+                    .accessibilityLabel("Resume timer")
 
                     Button {
                         Task { await timerController.stop() }
                     } label: {
                         HStack {
                             Image(systemName: "stop.fill")
-                            Text("Стоп")
+                            Text("Stop")
                         }
                         .font(.headline.weight(.bold))
                         .foregroundStyle(.white)
@@ -397,7 +424,7 @@ struct SpoofTimerView: View {
                         .background(Capsule().fill(LocusTheme.danger))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Остановить таймер и сбросить локацию")
+                    .accessibilityLabel("Stop the timer and restore real location")
                 }
             }
         }
@@ -409,7 +436,7 @@ struct SpoofTimerView: View {
                 .foregroundStyle(LocusTheme.danger)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Ошибка сброса локации")
+                Text("Could not restore location")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.primary)
                 Text(message)
@@ -424,7 +451,7 @@ struct SpoofTimerView: View {
                     await timerController.retryClearManual()
                 }
             } label: {
-                Text(timerController.isClearing ? "Сброс…" : "Сбросить сейчас")
+                Text(timerController.isClearing ? "Restoring…" : "Retry")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
@@ -476,7 +503,7 @@ struct SpoofTimerView: View {
     }
 
     private var formattedRemainingTime: String {
-        let total = Int(ceil(timerController.remainingSeconds))
+        let total = Int(ceil(isTimerActive ? timerController.remainingSeconds : timerController.userSelectedDuration))
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         let seconds = total % 60
@@ -490,12 +517,18 @@ struct SpoofTimerView: View {
 
     private func startTimer() {
         guard let coord = targetCoordinate else {
-            actionError = "Пожалуйста, выберите точку на карте"
+            actionError = "Choose a point on the map first."
             return
         }
 
         guard pairing.hasPairingFile else {
-            actionError = "Импортируйте файл RPPairing в Настройках"
+            actionError = "Import an RPPairing file in Settings."
+            return
+        }
+
+        if unlimited {
+            session.teleport(to: coord, pairing: pairing)
+            if let message = session.lastError { actionError = message }
             return
         }
 
@@ -507,8 +540,7 @@ struct SpoofTimerView: View {
                     pairingPath: pairing.pairingPath,
                     deviceIP: TunnelConfig.targetIP
                 )
-                session.simulated = coord
-                session.status = .active
+                session.track(coord, pairing: pairing)
             } catch {
                 actionError = error.localizedDescription
             }

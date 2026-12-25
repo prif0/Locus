@@ -20,7 +20,7 @@ struct CustomDurationPickerSheet: View {
         let m = (totalSeconds % 3600) / 60
         let s = totalSeconds % 60
 
-        _hours = State(initialValue: min(12, h))
+        _hours = State(initialValue: min(24, h))
         _minutes = State(initialValue: m)
         _seconds = State(initialValue: s)
     }
@@ -28,18 +28,18 @@ struct CustomDurationPickerSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                Text("Выберите длительность")
+                Text("Choose a duration")
                     .font(.headline)
                     .padding(.top, 16)
 
                 HStack(spacing: 0) {
                     // Hours
                     VStack {
-                        Text("Часы")
+                        Text("Hours")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Picker("Часы", selection: $hours) {
-                            ForEach(0...12, id: \.self) { h in
+                        Picker("Hours", selection: $hours) {
+                            ForEach(0...24, id: \.self) { h in
                                 Text("\(h)").tag(h)
                             }
                         }
@@ -48,10 +48,10 @@ struct CustomDurationPickerSheet: View {
 
                     // Minutes
                     VStack {
-                        Text("Минуты")
+                        Text("Minutes")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Picker("Минуты", selection: $minutes) {
+                        Picker("Minutes", selection: $minutes) {
                             ForEach(0...59, id: \.self) { m in
                                 Text("\(m)").tag(m)
                             }
@@ -61,10 +61,10 @@ struct CustomDurationPickerSheet: View {
 
                     // Seconds
                     VStack {
-                        Text("Секунды")
+                        Text("Seconds")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Picker("Секунды", selection: $seconds) {
+                        Picker("Seconds", selection: $seconds) {
                             ForEach(0...59, id: \.self) { s in
                                 Text("\(s)").tag(s)
                             }
@@ -87,18 +87,18 @@ struct CustomDurationPickerSheet: View {
                 Button {
                     let totalSec = TimeInterval(hours * 3600 + minutes * 60 + seconds)
                     if totalSec < 5 {
-                        errorMessage = "Минимальное время — 5 секунд"
+                        errorMessage = "Choose at least 5 seconds."
                         return
                     }
-                    if totalSec > 43200 {
-                        errorMessage = "Максимальное время — 12 часов"
+                    if totalSec > 86400 {
+                        errorMessage = "Choose a duration of 24 hours or less."
                         return
                     }
 
                     onSelect(totalSec)
                     dismiss()
                 } label: {
-                    Text("Установить длительность")
+                    Text("Set Duration")
                         .font(.headline)
                         .foregroundStyle(.black)
                         .frame(maxWidth: .infinity)
@@ -109,11 +109,11 @@ struct CustomDurationPickerSheet: View {
                 .buttonStyle(.plain)
                 .padding(.bottom, 24)
             }
-            .navigationTitle("Своё время")
+            .navigationTitle("Custom Duration")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button("Cancel") { dismiss() }
                 }
             }
         }

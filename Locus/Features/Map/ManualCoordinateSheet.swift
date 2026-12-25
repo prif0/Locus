@@ -21,9 +21,9 @@ struct ManualCoordinateSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(header: Text("Координаты / Coordinates")) {
+                Section(header: Text("Coordinates")) {
                     HStack {
-                        Text("Широта (Lat):")
+                        Text("Latitude")
                             .font(.subheadline)
                         TextField("-90.0 ... 90.0", text: $latText)
                             .keyboardType(.numbersAndPunctuation)
@@ -31,7 +31,7 @@ struct ManualCoordinateSheet: View {
                     }
 
                     HStack {
-                        Text("Долгота (Lon):")
+                        Text("Longitude")
                             .font(.subheadline)
                         TextField("-180.0 ... 180.0", text: $lonText)
                             .keyboardType(.numbersAndPunctuation)
@@ -43,7 +43,7 @@ struct ManualCoordinateSheet: View {
                     } label: {
                         HStack {
                             Image(systemName: "doc.on.clipboard")
-                            Text("Вставить из буфера обмена")
+                            Text("Paste from Clipboard")
                         }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(LocusTheme.accent)
@@ -62,18 +62,18 @@ struct ManualCoordinateSheet: View {
                     Button {
                         applyCoordinates()
                     } label: {
-                        Text("Применить координаты")
+                        Text("Apply Coordinates")
                             .font(.headline)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .foregroundStyle(LocusTheme.accent)
                     }
                 }
             }
-            .navigationTitle("Ввод координат")
+            .navigationTitle("Enter Coordinates")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
@@ -84,17 +84,17 @@ struct ManualCoordinateSheet: View {
         let cleanLon = lonText.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard let lat = Double(cleanLat), let lon = Double(cleanLon) else {
-            validationError = "Введите корректные числа для широты и долготы"
+            validationError = "Enter valid numbers for latitude and longitude."
             return
         }
 
         guard lat >= -90.0 && lat <= 90.0 else {
-            validationError = "Широта должна быть в диапазоне от -90 до 90"
+            validationError = "Latitude must be between -90 and 90."
             return
         }
 
         guard lon >= -180.0 && lon <= 180.0 else {
-            validationError = "Долгота должна быть в диапазоне от -180 до 180"
+            validationError = "Longitude must be between -180 and 180."
             return
         }
 
@@ -106,7 +106,7 @@ struct ManualCoordinateSheet: View {
 
     private func pasteFromClipboard() {
         guard let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            validationError = "Буфер обмена пуст"
+            validationError = "The clipboard is empty."
             return
         }
 
@@ -118,7 +118,7 @@ struct ManualCoordinateSheet: View {
             lonText = String(format: "%.6f", match.longitude)
             validationError = nil
         } else {
-            validationError = "Не удалось распознать координаты в буфере обмена"
+            validationError = "Could not find coordinates on the clipboard."
         }
     }
 

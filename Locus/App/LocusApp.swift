@@ -36,8 +36,14 @@ struct LocusApp: App {
                     SetupGate.markComplete()
                     setupComplete = true
                 }
+                timerController.attach(to: session, pairing: pairing)
                 Task {
                     await timerController.checkPersistedStateOnLaunch()
+                    if timerController.isRunning || timerController.isPaused,
+                       let coordinate = timerController.activeCoordinate {
+                        session.track(coordinate, pairing: pairing)
+                        session.refresh(pairing: pairing)
+                    }
                 }
             }
         }

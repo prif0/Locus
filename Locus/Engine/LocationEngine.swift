@@ -56,7 +56,15 @@ enum LocationEngine {
     private static let locationSet: Int32 = 11
     private static let locationClear: Int32 = 12
 
-    static var isSessionActive: Bool { locationSimulation != nil }
+    static func refresh(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String,
+                        completion: @escaping @MainActor (Result<Void, LocationEngineError>) -> Void) {
+        queue.async {
+            let code = setLocked(latitude: latitude, longitude: longitude, pairingPath: pairingPath, deviceIP: deviceIP)
+            DispatchQueue.main.async {
+                completion(code == ok ? .success(()) : .failure(.from(code: code)))
+            }
+        }
+    }
 
     static func set(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String) -> Result<Void, LocationEngineError> {
         var result: Result<Void, LocationEngineError> = .failure(.locationSet)
@@ -67,9 +75,16 @@ enum LocationEngine {
         return result
     }
 
-    static func clear() -> Result<Void, LocationEngineError> {
+    static func clear(pairingPath: String? = nil, deviceIP: String? = nil) -> Result<Void, LocationEngineError> {
         var result: Result<Void, LocationEngineError> = .failure(.notActive)
         queue.sync {
+            if locationSimulation == nil, let pairingPath, let deviceIP {
+                let code = connectLocked(pairingPath: pairingPath, deviceIP: deviceIP)
+                guard code == ok else {
+                    result = .failure(.from(code: code))
+                    return
+                }
+            }
             let code = clearLocked()
             result = code == ok ? .success(()) : .failure(.from(code: code))
         }
@@ -105,6 +120,17 @@ enum LocationEngine {
             }
         }
 
+        let code = connectLocked(pairingPath: pairingPath, deviceIP: deviceIP)
+        guard code == ok else { return code }
+        if let setError = location_simulation_set(locationSimulation, latitude, longitude) {
+            idevice_error_free(setError)
+            cleanup()
+            return locationSet
+        }
+        return ok
+    }
+
+    private static func connectLocked(pairingPath: String, deviceIP: String) -> Int32 {
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = in_port_t(49152).bigEndian
@@ -153,11 +179,6 @@ enum LocationEngine {
         // location_simulation_new consumes/owns remote server lifecycle alongside handle
         remoteServer = nil
 
-        if let setError = location_simulation_set(locationSimulation, latitude, longitude) {
-            idevice_error_free(setError)
-            cleanup()
-            return locationSet
-        }
         return ok
     }
 

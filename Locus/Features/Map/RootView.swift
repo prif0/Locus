@@ -36,11 +36,11 @@ struct RootView: View {
                     SpoofTimerView()
                         .padding()
                 }
-                .navigationTitle("Таймер спуфинга")
+                .navigationTitle("Spoofing Timer")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Закрыть") { showTimer = false }
+                        Button("Close") { showTimer = false }
                     }
                 }
             }
@@ -49,16 +49,10 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 timerController.handleAppForeground()
+                session.refresh(pairing: pairing)
             }
         }
-        .onChange(of: timerController.state) { _, newState in
-            if newState == .finished {
-                if session.isSpoofing {
-                    session.simulated = nil
-                    session.status = .idle
-                }
-            }
-        }
+        .disabled(timerController.isClearing)
         .alert("Locus", isPresented: Binding(
             get: { session.lastError != nil },
             set: { if !$0 { session.lastError = nil } }
@@ -84,11 +78,12 @@ struct StatusBarView: View {
     }
 
     private var display: Display {
+        if session.status == .reconnecting { return tunnelConnected ? .status("Reconnecting…") : .connectVPN }
         switch timerController.state {
         case .running:
-            return .status("Таймер: \(formatTime(timerController.remainingSeconds))")
+            return .status("Timer: \(formatTime(timerController.remainingSeconds))")
         case .paused:
-            return .status("Пауза: \(formatTime(timerController.remainingSeconds))")
+            return .status("Paused: \(formatTime(timerController.remainingSeconds))")
         default:
             break
         }
@@ -108,6 +103,7 @@ struct StatusBarView: View {
     }
 
     private var color: Color {
+        if session.status == .reconnecting { return LocusTheme.statusWarn }
         switch timerController.state {
         case .running:
             return LocusTheme.statusGood
@@ -269,6 +265,7 @@ struct BottomControlsView: View {
                 trayIcon("gearshape.fill") { showSettings = true }
                 trayIcon("star.fill") { showPlaces = true }
                 trayIcon("timer") { showTimer = true }
+                    .accessibilityLabel("Spoofing duration")
 
                 Button {
                     if session.joystickActive {
@@ -293,12 +290,13 @@ struct BottomControlsView: View {
                 }
                 .buttonStyle(.plain)
 
-                if session.isSpoofing {
+                if session.isSpoofing || isTimerActive || session.status.isDropped {
                     Button {
                         if isTimerActive {
                             Task { await timerController.stop() }
+                        } else {
+                            session.stop(pairing: pairing)
                         }
-                        session.stop(pairing: pairing)
                     } label: {
                         Text("Stop")
                             .font(.subheadline.weight(.bold))
