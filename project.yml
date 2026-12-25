@@ -71,6 +71,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.chrismack.locusTests
         IPHONEOS_DEPLOYMENT_TARGET: "18.0"
         SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Locus
         SWIFT_INCLUDE_PATHS: "$(PROJECT_DIR)/Vendor/idevice"
         HEADER_SEARCH_PATHS: "$(PROJECT_DIR)/Vendor/idevice"
